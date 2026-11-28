@@ -12,8 +12,8 @@
   header h1 { margin: 0; font-size: 18px; font-weight: 600; }
   header p { margin: 4px 0 0; color: #999; }
   .controls { padding: 8px 20px; display: flex; gap: 18px; align-items: center; color: #aaa; }
-  .stage { padding: 24px 20px 10px; display: flex; justify-content: center; }
-  .device { position: relative; width: calc(235 * var(--s)); height: calc(125 * var(--s)); }
+  .stage { padding: 0 16px; overflow-x: auto; }
+  .device { position: relative; margin: calc(12 * var(--s)) auto calc(22 * var(--s)); margin-left: max(calc(12 * var(--s)), calc(50% - 117.5 * var(--s))); width: calc(235 * var(--s)); height: calc(125 * var(--s)); }
   .body { position: absolute; inset: 0; border-radius: calc(8 * var(--s));
           background: linear-gradient(160deg, #3a3d44, #2a2c31); box-shadow: 0 10px 30px #0008, inset 0 1px 0 #fff2; }
   .abs { position: absolute; }
@@ -28,16 +28,16 @@
   .key { border-radius: calc(2.5 * var(--s)); background: linear-gradient(#4a4d55, #383a40);
          box-shadow: 0 3px 0 #1c1d20, inset 0 1px 0 #fff3; cursor: pointer; user-select: none;
          display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
-         font-size: calc(2.8 * var(--s)); color: #ddd; line-height: 1.15; padding: 2px; transition: transform .05s; }
+         font-size: max(7px, calc(2.8 * var(--s))); color: #ddd; line-height: 1.15; padding: 2px; transition: transform .05s; }
   .key:active, .key.down { transform: translateY(2px); box-shadow: 0 1px 0 #1c1d20, inset 0 1px 0 #fff3; }
   .key .ico { font-size: calc(4.2 * var(--s)); line-height: 1; margin-bottom: 2px; }
-  .preset { font-weight: 600; font-size: calc(2.6 * var(--s)); }
+  .preset { font-weight: 600; font-size: max(7px, calc(2.6 * var(--s))); }
   .preset .led { width: 60%; height: calc(1 * var(--s)); border-radius: 2px; background: #222; margin-top: calc(1.2 * var(--s)); }
   .preset.sel .led { background: var(--c); box-shadow: 0 0 8px var(--c); }
   .preset.sel { color: #fff; }
   .preset.muted .led { animation: blink 1s steps(2) infinite; }
   @keyframes blink { 50% { opacity: .15; } }
-  .grouplabel { font-size: calc(2.4 * var(--s)); color: #8a8d95; letter-spacing: .08em; text-transform: uppercase; text-align: center; }
+  .grouplabel { font-size: max(7px, calc(2.4 * var(--s))); color: #8a8d95; letter-spacing: .08em; text-transform: uppercase; text-align: center; }
 
   /* screen */
   .bezel { background: #0c0c0e; border-radius: calc(3 * var(--s)); box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #555; }
@@ -115,6 +115,7 @@
 </header>
 <div class="controls">
   <label><input type="checkbox" id="showDims" checked> Show dimensions (mm)</label>
+  <label><input type="checkbox" id="zoom"> Zoom (scroll sideways)</label>
 </div>
 
 <div class="stage"><div class="device" id="device">
@@ -371,13 +372,16 @@ function log(html) {
 }
 
 /* scale to window */
+// Fit the whole case to the window; Zoom makes it big enough to read on a phone and scrolls sideways.
 function fit() {
-  const s = Math.max(2, Math.min(4.2, (innerWidth - 80) / 235));
+  const avail = document.querySelector('.stage').clientWidth - 32;
+  const s = document.getElementById('zoom').checked ? Math.max(3, Math.min(4.2, avail / 259)) : Math.max(1, Math.min(4.2, avail / 259));
   document.documentElement.style.setProperty('--s', s + 'px');
   ui.style.transform = `scale(${72 * s / 360})`;
   drawDims();
 }
 addEventListener('resize', fit);
+document.getElementById('zoom').onchange = fit;
 fit(); render();
 </script>
 </body>
