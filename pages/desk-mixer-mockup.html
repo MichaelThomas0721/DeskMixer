@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk mixer – 2D mockup</title>
+<meta name="description" content="Top-down 2D mockup of the ESP32-P4 desk mixer: 4 inch touchscreen, 5 preset keys, volume knob and Home Assistant macro pad.">
+<style>
+  :root { --s: 4px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1b1d22; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+  header { padding: 14px 20px 0; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  header p { margin: 4px 0 0; color: #999; }
+  .controls { padding: 8px 20px; display: flex; gap: 18px; align-items: center; color: #aaa; }
+  .stage { padding: 24px 20px 10px; display: flex; justify-content: center; }
+  .device { position: relative; width: calc(235 * var(--s)); height: calc(125 * var(--s)); }
+  .body { position: absolute; inset: 0; border-radius: calc(8 * var(--s));
+          background: linear-gradient(160deg, #3a3d44, #2a2c31); box-shadow: 0 10px 30px #0008, inset 0 1px 0 #fff2; }
+  .abs { position: absolute; }
+  .mm { left: calc(var(--x) * var(--s)); top: calc(var(--y) * var(--s));
+        width: calc(var(--w) * var(--s)); height: calc(var(--h) * var(--s)); }
+
+  /* ports on the edges */
+  .port { background: #111; border: 1px solid #555; border-radius: 3px; }
+  .portlabel { font-size: 11px; color: #888; white-space: nowrap; transform: translateX(-50%); }
+
+  /* keys */
+  .key { border-radius: calc(2.5 * var(--s)); background: linear-gradient(#4a4d55, #383a40);
+         box-shadow: 0 3px 0 #1c1d20, inset 0 1px 0 #fff3; cursor: pointer; user-select: none;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+         font-size: calc(2.8 * var(--s)); color: #ddd; line-height: 1.15; padding: 2px; transition: transform .05s; }
+  .key:active, .key.down { transform: translateY(2px); box-shadow: 0 1px 0 #1c1d20, inset 0 1px 0 #fff3; }
+  .key .ico { font-size: calc(4.2 * var(--s)); line-height: 1; margin-bottom: 2px; }
+  .preset { font-weight: 600; font-size: calc(2.6 * var(--s)); }
+  .preset .led { width: 60%; height: calc(1 * var(--s)); border-radius: 2px; background: #222; margin-top: calc(1.2 * var(--s)); }
+  .preset.sel .led { background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .preset.sel { color: #fff; }
+  .preset.muted .led { animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .15; } }
+  .grouplabel { font-size: calc(2.4 * var(--s)); color: #8a8d95; letter-spacing: .08em; text-transform: uppercase; text-align: center; }
+
+  /* screen */
+  .bezel { background: #0c0c0e; border-radius: calc(3 * var(--s)); box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #555; }
+  .glass { overflow: hidden; border-radius: 4px; background: #000; }
+  .ui { width: 360px; height: 360px; transform-origin: 0 0; position: relative; background: #101216; color: #e6e6e6;
+        font-size: 15px; display: flex; flex-direction: column; }
+  .ui .top { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid #222; font-size: 14px; color: #aaa; }
+  .ui .top b { color: #fff; font-size: 16px; }
+  .ui .main { flex: 1; position: relative; overflow: hidden; }
+  .ui .tabs { height: 44px; display: flex; border-top: 1px solid #222; }
+  .ui .tabs div { flex: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #888; font-weight: 600; }
+  .ui .tabs div.on { color: #fff; box-shadow: inset 0 3px 0 #4da3ff; }
+  .cols { display: flex; height: 100%; padding: 12px 8px 8px; gap: 6px; }
+  .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; border-radius: 8px; padding: 6px 0; }
+  .col.sel { background: #1d2129; box-shadow: 0 0 0 2px var(--c); }
+  .col .bar { flex: 1; width: 22px; background: #23262d; border-radius: 6px; position: relative; overflow: hidden; }
+  .col .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--c); border-radius: 6px; }
+  .col.muted .fill { opacity: .25; }
+  .col .pct { font-size: 13px; color: #bbb; }
+  .col .nm { font-size: 12px; font-weight: 600; }
+  .list { padding: 4px 0; height: 100%; overflow-y: auto; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; }
+  .row:hover { background: #181b21; }
+  .appico { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; flex: none; }
+  .row .info { flex: 1; min-width: 0; }
+  .row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  .row .mini { height: 4px; background: #23262d; border-radius: 2px; margin-top: 5px; overflow: hidden; }
+  .row .mini i { display: block; height: 100%; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--c); color: var(--c); flex: none; }
+  .detail { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; height: 100%; }
+  .detail .hdr { display: flex; align-items: center; gap: 10px; }
+  .detail .back { font-size: 22px; cursor: pointer; padding: 0 6px 0 0; color: #aaa; }
+  .detail .lbl { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: .06em; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips .chip { font-size: 13px; padding: 6px 12px; cursor: pointer; border-radius: 14px; }
+  .chips .chip.on { background: var(--c); color: #111; font-weight: 600; }
+  .slider { height: 34px; background: #23262d; border-radius: 10px; position: relative; cursor: pointer; overflow: hidden; touch-action: none; }
+  .slider i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 10px; }
+  .slider span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+  .btnrow { display: flex; gap: 8px; }
+  .btn { flex: 1; text-align: center; padding: 8px; border-radius: 10px; background: #23262d; cursor: pointer; font-weight: 600; }
+  .btn.on { background: #ff5a5a; color: #111; }
+  .note { font-size: 12px; color: #777; }
+  .osd { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #000d; border-radius: 16px;
+         padding: 14px 22px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; min-width: 160px; }
+  .osd.show { opacity: 1; }
+  .osd .big { font-size: 34px; font-weight: 700; }
+
+  /* knob */
+  .ring { border-radius: 50%; }
+  .knob { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #6a6e78, #2b2d33 70%);
+          box-shadow: 0 6px 14px #000a, inset 0 1px 0 #fff3; cursor: ns-resize; touch-action: none; user-select: none; }
+  .knob .tick { position: absolute; left: 50%; top: 8%; width: 3px; height: 22%; margin-left: -1.5px; background: #ddd; border-radius: 2px; }
+  .knob .grip { position: absolute; inset: 0; border-radius: 50%;
+          background: repeating-conic-gradient(#0000 0 6deg, #0003 6deg 12deg); mask: radial-gradient(circle, #0000 78%, #000 80%); }
+
+  /* dimensions overlay */
+  svg.dims { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  svg.dims text { fill: #e0b050; font-size: 11px; font-family: system-ui, sans-serif; }
+  svg.dims line { stroke: #e0b050; stroke-width: 1; }
+  .hide { display: none; }
+
+  .log { margin: 18px auto 0; width: min(100%, 900px); padding: 0 20px; color: #aaa; min-height: 22px; text-align: center; }
+  .log b { color: #3ddc84; }
+  .info { width: min(100%, 900px); margin: 18px auto 40px; padding: 0 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card { background: #24262c; border-radius: 10px; padding: 12px 16px; }
+  .card h3 { margin: 0 0 6px; font-size: 14px; }
+  .card ul { margin: 0; padding-left: 18px; color: #bbb; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Desk mixer: 2D mockup (top view, to scale)</h1>
+  <p>Turn the knob with the mouse wheel or by dragging up and down. Click the knob to mute. Tap the screen, the preset keys and the macro keys.</p>
+</header>
+<div class="controls">
+  <label><input type="checkbox" id="showDims" checked> Show dimensions (mm)</label>
+</div>
+
+<div class="stage"><div class="device" id="device">
+  <div class="body"></div>
+</div></div>
+
+<div class="log" id="log">&nbsp;</div>
+
+<div class="info">
+  <div class="card">
+    <h3>Size</h3>
+    <ul>
+      <li>Case about 235 × 125 mm, fits the P1S bed (256 mm)</li>
+      <li>Screen: Waveshare ESP32-P4 4B module, 86 × 86 mm, 4" 720 × 720 touchscreen</li>
+      <li>Keys: low-profile keyswitches, 15 mm caps (presets) and 18 mm caps (macros)</li>
+      <li>Knob: 40 mm with a ring of 24 LEDs (WS2812) around it</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Ports</h3>
+    <ul>
+      <li>Back: USB-C to the PC (power + audio + app list)</li>
+      <li>Back: 3.5 mm line out (speakers / receiver)</li>
+      <li>Front right: 3.5 mm headphone jack, under the knob</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>How it behaves</h3>
+    <ul>
+      <li>Preset keys choose what the knob controls. The lit key is the selected one; it blinks when muted</li>
+      <li>LED ring shows the selected level in that preset's colour</li>
+      <li>Mix tab: all 5 levels. Apps tab: every app playing sound on the PC; tap one to move it to a preset or trim its volume</li>
+      <li>Macro keys go straight to Home Assistant over Wi-Fi</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const PRESETS = [
+  { id: 'all',    name: 'All',    color: '#e8e8e8', level: 80, muted: false },
+  { id: 'system', name: 'System', color: '#4da3ff', level: 65, muted: false },
+  { id: 'game',   name: 'Game',   color: '#ff6b5a', level: 85, muted: false },
+  { id: 'music',  name: 'Music',  color: '#b57bff', level: 55, muted: false },
+  { id: 'chat',   name: 'Chat',   color: '#3ddc84', level: 75, muted: false },
+];
+const APPS = [
+  { name: 'Cyberpunk 2077',    preset: 'game',   vol: 100, muted: false, color: '#c9b800', letter: 'C' },
+  { name: 'Discord',           preset: 'chat',   vol: 100, muted: false, color: '#5865f2', letter: 'D' },
+  { name: 'Spotify',           preset: 'music',  vol: 90,  muted: false, color: '#1db954', letter: 'S' },
+  { name: 'Firefox – YouTube', preset: 'system', vol: 100, muted: false, color: '#ff7139', letter: 'F' },
+  { name: 'Steam',             preset: 'game',   vol: 70,  muted: false, color: '#1b2838', letter: 'St' },
+  { name: 'KDE notifications', preset: 'system', vol: 60,  muted: false, color: '#1d99f3', letter: 'K' },
+];
+const MACROS = ['Desk lamp', 'Living room', 'Night mode', 'Movie scene', 'Game scene', 'Fan', 'Heat +1°', 'Lock door', 'All off'];
+let sel = 'all', tab = 'mix', openApp = null;
+const P = id => PRESETS.find(p => p.id === id);
+const dev = document.getElementById('device');
+
+function el(tag, cls, mm, parent = dev) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (mm) { e.classList.add('abs', 'mm'); for (const k of ['x', 'y', 'w', 'h']) e.style.setProperty('--' + k, mm[k]); }
+  parent.appendChild(e);
+  return e;
+}
+
+/* ---------- layout (all numbers in mm) ---------- */
+const SCR = { x: 80, y: 10, w: 86, h: 86 };          // screen module
+const GLASS = { x: SCR.x + 7, y: SCR.y + 7, w: 72, h: 72 };
+const KNOB = { cx: 201, cy: 50, r: 20, ring: 26 };
+const MAC = { x: 12, y: 18.5, pitch: 19.05, cap: 18 };
+
+// ports
+el('div', 'port', { x: 117, y: -1.2, w: 9, h: 3.2 });
+el('div', 'portlabel abs', null).style.cssText = `left:calc(121.5*var(--s));top:calc(-6*var(--s))`;
+dev.lastChild.textContent = 'USB-C to PC';
+el('div', 'port', { x: 145, y: -1.2, w: 6, h: 3.2 });
+el('div', 'portlabel abs', null).style.cssText = `left:calc(148*var(--s));top:calc(-6*var(--s))`;
+dev.lastChild.textContent = 'Line out';
+el('div', 'port', { x: KNOB.cx - 3, y: 123, w: 6, h: 3.2 });
+el('div', 'portlabel abs', null).style.cssText = `left:calc(${KNOB.cx}*var(--s));top:calc(127.5*var(--s))`;
+dev.lastChild.textContent = 'Headphones';
+
+// screen
+el('div', 'bezel', SCR);
+const glass = el('div', 'glass', GLASS);
+const ui = el('div', 'ui', null, glass);
+
+// preset keys
+const presetKeys = {};
+PRESETS.forEach((p, i) => {
+  const k = el('div', 'key preset', { x: SCR.x + 1.5 + 17 * i, y: 101, w: 15, h: 15 });
+  k.style.setProperty('--c', p.color);
+  k.innerHTML = `<div>${p.name}</div><div class="led"></div>`;
+  k.onclick = () => { select(p.id); };
+  presetKeys[p.id] = k;
+});
+
+// macro pad
+MACROS.forEach((label, i) => {
+  const r = Math.floor(i / 3), c = i % 3;
+  const k = el('div', 'key', { x: MAC.x + c * MAC.pitch, y: MAC.y + r * MAC.pitch, w: MAC.cap, h: MAC.cap });
+  k.innerHTML = `<div>${label}</div>`;
+  k.onclick = () => log(`Sent to Home Assistant: <b>${label}</b>`);
+});
+const ml = el('div', 'grouplabel', { x: MAC.x, y: MAC.y + 3 * MAC.pitch + 2, w: 3 * MAC.pitch - 1, h: 5 });
+ml.textContent = 'Home';
+
+// knob + LED ring
+const ringBox = { x: KNOB.cx - KNOB.ring, y: KNOB.cy - KNOB.ring, w: KNOB.ring * 2, h: KNOB.ring * 2 };
+const ring = el('div', 'ring', ringBox);
+const leds = [];
+for (let i = 0; i < 24; i++) {
+  const a = (-135 + i * 270 / 23) * Math.PI / 180;
+  const rr = KNOB.ring - 2.2;
+  const d = el('div', 'abs', null, ring);
+  d.style.cssText = `left:calc(${KNOB.ring + rr * Math.sin(a) - 1.1}*var(--s));top:calc(${KNOB.ring - rr * Math.cos(a) - 1.1}*var(--s));
+    width:calc(2.2*var(--s));height:calc(2.2*var(--s));border-radius:50%;background:#222`;
+  leds.push(d);
+}
+const knob = el('div', 'knob', { x: KNOB.cx - KNOB.r, y: KNOB.cy - KNOB.r, w: KNOB.r * 2, h: KNOB.r * 2 });
+knob.innerHTML = '<div class="grip"></div><div class="tick"></div>';
+const kl = el('div', 'grouplabel', { x: KNOB.cx - 25, y: KNOB.cy + KNOB.ring + 4, w: 50, h: 5 });
+
+/* ---------- dimensions overlay ---------- */
+const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+svg.classList.add('dims');
+dev.appendChild(svg);
+function drawDims() {
+  const s = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s'));
+  svg.setAttribute('width', 235 * s); svg.setAttribute('height', 125 * s);
+  const L = (x1, y1, x2, y2) => `<line x1="${x1*s}" y1="${y1*s}" x2="${x2*s}" y2="${y2*s}"/>`;
+  const T = (x, y, t, rot) => `<text x="${x*s}" y="${y*s}" text-anchor="middle" ${rot ? `transform="rotate(-90 ${x*s} ${y*s})"` : ''}>${t}</text>`;
+  svg.innerHTML =
+    L(0, 136, 235, 136) + L(0, 133, 0, 139) + L(235, 133, 235, 139) + T(117.5, 141, '235') +
+    L(-6, 0, -6, 125) + L(-9, 0, -3, 0) + L(-9, 125, -3, 125) + T(-8, 62.5, '125', true) +
+    L(SCR.x, 5, SCR.x + SCR.w, 5) + T(SCR.x + SCR.w / 2, 4, '86 (screen module)') +
+    L(KNOB.cx - KNOB.r, KNOB.cy, KNOB.cx + KNOB.r, KNOB.cy) + T(KNOB.cx, KNOB.cy - 2, 'Ø40') +
+    L(MAC.x, MAC.y - 4, MAC.x + 2 * MAC.pitch + MAC.cap, MAC.y - 4) + T(MAC.x + MAC.pitch + MAC.cap / 2, MAC.y - 5, '56 (19 mm pitch)');
+}
+document.getElementById('showDims').onchange = e => svg.classList.toggle('hide', !e.target.checked);
+
+/* ---------- screen UI ---------- */
+function render() {
+  const p = P(sel);
+  // keys + ring
+  for (const q of PRESETS) {
+    presetKeys[q.id].classList.toggle('sel', q.id === sel);
+    presetKeys[q.id].classList.toggle('muted', q.id === sel && q.muted);
+  }
+  const lit = Math.round(p.level / 100 * 24);
+  leds.forEach((d, i) => {
+    const on = i < lit;
+    d.style.background = on ? (p.muted ? '#553' : p.color) : '#222';
+    d.style.boxShadow = on && !p.muted ? `0 0 6px ${p.color}` : 'none';
+  });
+  knob.querySelector('.tick').parentElement.style.transform = `rotate(${-135 + p.level * 2.7}deg)`;
+  kl.textContent = `${p.name} ${p.muted ? 'muted' : p.level + '%'}`;
+
+  // screen
+  let main = '';
+  if (openApp !== null) {
+    const a = APPS[openApp], ap = P(a.preset);
+    main = `<div class="detail">
+      <div class="hdr"><span class="back" data-act="back">‹</span>
+        <div class="appico" style="background:${a.color}">${a.letter}</div><b>${a.name}</b></div>
+      <div class="lbl">Preset</div>
+      <div class="chips">${PRESETS.filter(q => q.id !== 'all').map(q =>
+        `<span class="chip ${q.id === a.preset ? 'on' : ''}" style="--c:${q.color}" data-act="move" data-id="${q.id}">${q.name}</span>`).join('')}</div>
+      <div class="lbl">App volume (trim inside ${ap.name})</div>
+      <div class="slider" data-act="slider"><i style="width:${a.vol}%;background:${ap.color}${a.muted ? '44' : ''}"></i><span>${a.muted ? 'Muted' : a.vol + '%'}</span></div>
+      <div class="btnrow"><div class="btn ${a.muted ? 'on' : ''}" data-act="mute">${a.muted ? 'Unmute' : 'Mute'}</div></div>
+      <div class="note">Always send ${a.name} to ${ap.name}</div>
+    </div>`;
+  } else if (tab === 'mix') {
+    main = `<div class="cols">${PRESETS.map(q => `<div class="col ${q.id === sel ? 'sel' : ''} ${q.muted ? 'muted' : ''}" style="--c:${q.color}" data-act="sel" data-id="${q.id}">
+      <div class="pct">${q.muted ? 'M' : q.level}</div>
+      <div class="bar"><div class="fill" style="height:${q.level}%"></div></div>
+      <div class="nm">${q.name}</div></div>`).join('')}</div>`;
+  } else {
+    main = `<div class="list">${APPS.map((a, i) => { const ap = P(a.preset); return `<div class="row" data-act="open" data-id="${i}">
+      <div class="appico" style="background:${a.color}">${a.letter}</div>
+      <div class="info"><div class="name">${a.name}</div><div class="mini"><i style="width:${a.muted ? 0 : a.vol}%;background:${ap.color}"></i></div></div>
+      <span class="chip" style="--c:${ap.color}">${ap.name}</span></div>`; }).join('')}</div>`;
+  }
+  ui.innerHTML = `
+    <div class="top"><b>${openApp !== null ? 'App' : tab === 'mix' ? 'Mix' : 'Apps'}</b><span>Out ${P('all').muted ? 'muted' : P('all').level + '%'} · ${new Date().toTimeString().slice(0, 5)}</span></div>
+    <div class="main">${main}<div class="osd" id="osd"><div style="color:${p.color};font-weight:600">${p.name}</div><div class="big">${p.muted ? 'Muted' : p.level + '%'}</div></div></div>
+    <div class="tabs"><div class="${tab === 'mix' && openApp === null ? 'on' : ''}" data-act="tab" data-id="mix">Mix</div>
+      <div class="${tab === 'apps' || openApp !== null ? 'on' : ''}" data-act="tab" data-id="apps">Apps</div></div>`;
+}
+
+ui.addEventListener('pointerdown', e => {
+  const t = e.target.closest('[data-act]');
+  if (!t) return;
+  const act = t.dataset.act, id = t.dataset.id;
+  if (act === 'tab') { tab = id; openApp = null; }
+  else if (act === 'sel') select(id, true);
+  else if (act === 'open') openApp = +id;
+  else if (act === 'back') openApp = null;
+  else if (act === 'move') { APPS[openApp].preset = id; log(`PC program moved <b>${APPS[openApp].name}</b> to ${P(id).name}`); }
+  else if (act === 'mute') APPS[openApp].muted = !APPS[openApp].muted;
+  else if (act === 'slider') {
+    const set = ev => { const r = t.getBoundingClientRect(); APPS[openApp].vol = Math.max(0, Math.min(100, Math.round((ev.clientX - r.left) / r.width * 100))); render(); };
+    set(e);
+    const mv = ev => set(ev), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    return;
+  }
+  render();
+});
+
+let osdTimer;
+function showOsd() {
+  if (tab === 'mix' && openApp === null) return;
+  const o = document.getElementById('osd');
+  o.classList.add('show');
+  clearTimeout(osdTimer);
+  osdTimer = setTimeout(() => document.getElementById('osd')?.classList.remove('show'), 900);
+}
+function select(id, quiet) { sel = id; render(); if (!quiet) showOsd(); }
+function nudge(d) {
+  const p = P(sel);
+  p.level = Math.max(0, Math.min(100, p.level + d));
+  render(); showOsd();
+}
+
+/* knob: wheel, drag, click to mute */
+knob.addEventListener('wheel', e => { e.preventDefault(); nudge(e.deltaY < 0 ? 2 : -2); }, { passive: false });
+knob.addEventListener('pointerdown', e => {
+  let lastY = e.clientY, moved = 0;
+  knob.setPointerCapture(e.pointerId);
+  const mv = ev => {
+    const dy = lastY - ev.clientY;
+    if (Math.abs(dy) >= 3) { nudge(Math.round(dy / 3)); moved += Math.abs(dy); lastY = ev.clientY; }
+  };
+  const up = () => {
+    knob.removeEventListener('pointermove', mv); knob.removeEventListener('pointerup', up);
+    if (moved < 4) { P(sel).muted = !P(sel).muted; render(); showOsd(); }
+  };
+  knob.addEventListener('pointermove', mv); knob.addEventListener('pointerup', up);
+});
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp' || e.key === 'ArrowRight') nudge(2);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') nudge(-2);
+});
+
+let logTimer;
+function log(html) {
+  const l = document.getElementById('log');
+  l.innerHTML = html;
+  clearTimeout(logTimer);
+  logTimer = setTimeout(() => l.innerHTML = '&nbsp;', 2500);
+}
+
+/* scale to window */
+function fit() {
+  const s = Math.max(2, Math.min(4.2, (innerWidth - 80) / 235));
+  document.documentElement.style.setProperty('--s', s + 'px');
+  ui.style.transform = `scale(${72 * s / 360})`;
+  drawDims();
+}
+addEventListener('resize', fit);
+fit(); render();
+</script>
+</body>
+</html>
