@@ -1,0 +1,8 @@
+# Desk Mixer settings on top of sdkconfig.base.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+# Logs share the USB line with the PC program, which skips any line that is not JSON. Keep them few.
+# CONFIG_LOG_DEFAULT_LEVEL_INFO is not set
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

@@ -1,0 +1,21 @@
+{
+  "_meta": { "name": "English" },
+  "screen": {
+    "name": "Desk Mixer",
+    "master": "PC",
+    "muted": "Muted",
+    "output": "Output",
+    "apps": "1 app | {n} apps",
+    "no_apps": "Nothing playing",
+    "no_pc": "No PC",
+    "waiting": "Waiting for the PC",
+    "waiting_hint": "Plug the screen into the PC with USB-C and start deskmixer there."
+  },
+  "app": {
+    "name": "Desk Mixer",
+    "summary": "Your PC's volume, each app's volume and the audio output, on the screen over USB.",
+    "tile_name": "Desk Mixer",
+    "tile_example": "PC 45%, USB DAC",
+    "card_name": "Mixer"
+  }
+}

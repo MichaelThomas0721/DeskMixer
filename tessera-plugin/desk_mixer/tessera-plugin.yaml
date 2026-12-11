@@ -1,0 +1,29 @@
+# Desk Mixer: the PC's sound on the screen. The screen talks to a small program on the PC (pc/ in the DeskMixer
+# repository) over its USB-C port, one JSON line each way, and that program runs PipeWire through pactl. Nothing goes
+# through Home Assistant or the network. docs/MANIFEST.md has every field.
+id: desk_mixer
+version: 0.1.0
+api: "0.31"
+icon: tune-variant
+maintainer: michaelthomas2107
+license: MIT
+stage: beta
+topics: [media, tech]
+requires:
+  esphome: 2026.6.2
+  psram: true
+# The USB-C port of these boards is the ESP32-P4's own USB-Serial-JTAG, and Tessera logs to UART0 on them, so the
+# port is free for the link.
+boards: [jc1060p470, jc1060p470v2]
+flash_kb: 24
+
+tiles:
+  - id: mixer
+    name: tile_name
+    icon: tune-variant
+    sizes: { min: 1x1, max: 2x2 }
+    memory: 500
+    example: tile_example
+
+cards:
+  - { id: mixer, name: card_name, wide: true }
