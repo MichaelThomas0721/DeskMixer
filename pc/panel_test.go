@@ -45,7 +45,8 @@ func openPty(t *testing.T) (*os.File, string) {
 	return master, fmt.Sprintf("/dev/pts/%d", n)
 }
 
-// The whole link through a pty: hello and state out, a slider move in, pactl called.
+// The whole link through a pty: hello and state out, a slider move in and pactl called, a change that changed nothing
+// not sent, and a panel that restarted (its hello) gets the state again.
 func TestRunLink(t *testing.T) {
 	master, path := openPty(t)
 	panel, err := OpenPanel(path)
@@ -53,11 +54,17 @@ func TestRunLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakePactl{}
+	changed := make(chan struct{}, 1)
 	errs := make(chan error, 1)
-	go func() { errs <- RunLink(panel, NewSound(fake.run), make(chan struct{}), false) }()
+	go func() { errs <- RunLink(panel, NewSound(fake.run), changed, false) }()
+	defer func() {
+		panel.Close()
+		<-errs
+	}()
 
 	lines := bufio.NewScanner(master)
 	next := func() map[string]any {
+		t.Helper()
 		master.SetReadDeadline(time.Now().Add(3 * time.Second))
 		if !lines.Scan() {
 			t.Fatal("no line from the PC:", lines.Err())
@@ -74,19 +81,25 @@ func TestRunLink(t *testing.T) {
 	if m := next(); m["t"] != "state" || len(m["apps"].([]any)) != 2 {
 		t.Fatalf("state %v", m)
 	}
+
 	master.Write([]byte("I (5) log line\n{\"t\":\"vol\",\"id\":\"master\",\"vol\":25}\n"))
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	waitFor(t, fake, "set-sink-volume @DEFAULT_SINK@ 25%")
+
+	changed <- struct{}{} // the same state again: nothing to send
+	master.Write([]byte("{\"t\":\"hello\",\"proto\":1}\n"))
+	if m := next(); m["t"] != "state" {
+		t.Fatalf("after the panel's hello: %v", m)
+	}
+}
+
+func waitFor(t *testing.T, fake *fakePactl, call string) {
+	t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		for _, c := range fakeCalls(fake) {
-			if c == "set-sink-volume @DEFAULT_SINK@ 25%" {
-				panel.Close()
-				<-errs
+			if c == call {
 				return
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	t.Errorf("volume not set; calls %v", fakeCalls(fake))
-	panel.Close()
-	<-errs
+	t.Fatalf("no %q; calls %v", call, fakeCalls(fake))
 }

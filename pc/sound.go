@@ -18,6 +18,7 @@ import (
 const (
 	maxApps    = 12
 	maxOutputs = 8
+	maxIDBytes = 127 // an output's id on the panel (Output::id)
 )
 
 // Streams that are not apps anyone wants a slider for.
@@ -172,6 +173,9 @@ func (s *Sound) State() (State, error) {
 	}
 	state := State{T: "state", Master: Strip{Name: "No output"}, Outs: []Output{}, Apps: []Strip{}}
 	for _, k := range sinks {
+		if len(k.Name) > maxIDBytes { // the panel could not name it back
+			continue
+		}
 		name := k.Description
 		if name == "" {
 			name = k.Name

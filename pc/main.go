@@ -60,8 +60,8 @@ func main() {
 	}
 }
 
-// RunLink serves one panel until its link fails: the state whenever it changed, a ping every 2 s otherwise (the
-// panel shows "No PC" after 5 s of silence), and what the panel asks for.
+// RunLink serves one panel until its link fails: the state whenever PipeWire says something changed, a ping every 2 s
+// otherwise (the panel shows "No PC" after 5 s of silence), and what the panel asks for.
 func RunLink(panel *Panel, sound *Sound, changed <-chan struct{}, verbose bool) error {
 	msgs := make(chan Message, 64)
 	readErr := make(chan error, 1)
@@ -74,26 +74,43 @@ func RunLink(panel *Panel, sound *Sound, changed <-chan struct{}, verbose bool) 
 	}
 	var lastSent []byte
 	lastPing := time.Now()
-	dirty := true
+	sendState := func() error {
+		state, err := sound.State()
+		if err != nil {
+			log.Println("reading sound:", err)
+			return nil
+		}
+		data, _ := json.Marshal(state)
+		if bytes.Equal(data, lastSent) {
+			return nil
+		}
+		lastSent, lastPing = data, time.Now()
+		return panel.SendRaw(data)
+	}
+	// What PipeWire reports comes in bursts (a volume is a change on the stream and on its sink): one read 30 ms after
+	// the first of them.
+	var soon <-chan time.Time
+	later := func() {
+		if soon == nil {
+			soon = time.After(30 * time.Millisecond)
+		}
+	}
+	if err := sendState(); err != nil {
+		return err
+	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if dirty {
-			dirty = false
-			if state, err := sound.State(); err != nil {
-				log.Println("reading sound:", err)
-			} else if data, _ := json.Marshal(state); !bytes.Equal(data, lastSent) {
-				if err := panel.SendRaw(data); err != nil {
-					return err
-				}
-				lastSent, lastPing = data, time.Now()
-			}
-		}
 		select {
 		case err := <-readErr:
 			return err
 		case <-changed:
-			dirty = true
+			later()
+		case <-soon:
+			soon = nil
+			if err := sendState(); err != nil {
+				return err
+			}
 		case <-ticker.C:
 			if time.Since(lastPing) > 2*time.Second {
 				if err := panel.Send(map[string]string{"t": "ping"}); err != nil {
@@ -102,7 +119,7 @@ func RunLink(panel *Panel, sound *Sound, changed <-chan struct{}, verbose bool) 
 				lastPing = time.Now()
 			}
 		case m := <-msgs:
-			// A drag sends many values: only the newest per target matters.
+			// A drag sends many values: only the newest per target matters. What they change comes back as an event.
 			batch := []Message{m}
 		drain:
 			for {
@@ -119,11 +136,11 @@ func RunLink(panel *Panel, sound *Sound, changed <-chan struct{}, verbose bool) 
 				}
 				if m.T == "hello" {
 					lastSent = nil // the panel restarted: send the whole state again
+					later()
 				} else if err := sound.Apply(m); err != nil {
 					log.Println(err)
 				}
 			}
-			dirty = true
 		}
 	}
 }

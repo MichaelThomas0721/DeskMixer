@@ -1,9 +1,13 @@
 #include "desk_mixer.h"
 #include <algorithm>
 #include <cstring>
-#include "driver/usb_serial_jtag.h"
+#include "esphome/core/defines.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
+#ifdef USE_ESP32
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
 
 namespace esphome::desk_mixer {
 
@@ -27,9 +31,16 @@ struct Link : tessera::InPsram {
   bool overflow = false;
 };
 
+// A text cut to fit, never inside a character of several bytes.
 static void copy(char *to, size_t size, const char *from) {
-  strncpy(to, from ? from : "", size - 1);
-  to[size - 1] = 0;
+  if (!from) from = "";
+  size_t n = strnlen(from, size);
+  if (n == size) {
+    n = size - 1;
+    while (n && (static_cast<uint8_t>(from[n]) & 0xC0) == 0x80) --n;
+  }
+  memcpy(to, from, n);
+  to[n] = 0;
 }
 template <size_t N> static void copy(char (&to)[N], const char *from) { copy(to, N, from); }
 
@@ -41,16 +52,43 @@ static void read_strip(Strip &strip, JsonObjectConst in, const char *id) {
   strip.play = in["play"] | true;
 }
 
+// The port: the chip's own USB (the board's "Full speed" USB-C). Where it is not there (the editor's preview) the tile
+// shows "No PC".
+static bool s_port = false;
+
+static bool port_open() {
+#ifdef USE_ESP32
+  if (usb_serial_jtag_is_driver_installed()) return s_port = true;
+  usb_serial_jtag_driver_config_t config = {.tx_buffer_size = 2048, .rx_buffer_size = 4096};
+  if (usb_serial_jtag_driver_install(&config) != ESP_OK) return false;
+#if CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+  // ESPHome keeps this port as the console's second outlet (the log itself goes to UART0): through the driver, a stray
+  // line of the console waits its turn instead of writing into the middle of a message, and drops after 50 ms of no PC.
+  usb_serial_jtag_vfs_use_driver();
+#endif
+  return s_port = true;
+#else
+  return false;
+#endif
+}
+
+static int port_read(uint8_t *to, size_t size) {
+#ifdef USE_ESP32
+  return s_port ? usb_serial_jtag_read_bytes(to, size, 0) : 0;
+#else
+  return 0;
+#endif
+}
+
+static void port_write(const char *data, size_t size) {
+#ifdef USE_ESP32
+  if (s_port) usb_serial_jtag_write_bytes(data, size, 0);
+#endif
+}
+
 void DeskMixer::setup() {
   link_ = new Link();
-  if (!usb_serial_jtag_is_driver_installed()) {
-    usb_serial_jtag_driver_config_t config = {.tx_buffer_size = 2048, .rx_buffer_size = 4096};
-    if (usb_serial_jtag_driver_install(&config) != ESP_OK) {
-      ESP_LOGE(TAG, "The USB-Serial-JTAG driver did not start: no link to the PC");
-      mark_failed();
-      return;
-    }
-  }
+  if (!port_open()) ESP_LOGE(TAG, "The USB-Serial-JTAG driver did not start: no link to the PC");
   add_tile("mixer", [this]() { return make_tile(this); });
   add_card("mixer", [this]() { return make_card(this); }, true);
   hello_();
@@ -84,7 +122,7 @@ void DeskMixer::read_() {
   uint8_t chunk[256];
   Link &l = *link_;
   for (int round = 0; round < 8; ++round) {  // at most 2 KB a loop, so a flood cannot hold the screen up
-    const int n = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), 0);
+    const int n = port_read(chunk, sizeof(chunk));
     if (n <= 0) return;
     for (int i = 0; i < n; ++i) {
       const char c = static_cast<char>(chunk[i]);
@@ -144,12 +182,12 @@ void DeskMixer::send_(const char *type, const char *id, int vol, int mute) {
   size_t n = serializeJson(doc, out, sizeof(out) - 1);
   if (!n || n >= sizeof(out) - 1) return;
   out[n++] = '\n';
-  usb_serial_jtag_write_bytes(out, n, 0);
+  port_write(out, n);
 }
 
 void DeskMixer::hello_() {
   static const char HELLO[] = "{\"t\":\"hello\",\"proto\":1,\"board\":\"tessera\"}\n";
-  usb_serial_jtag_write_bytes(HELLO, sizeof(HELLO) - 1, 0);
+  port_write(HELLO, sizeof(HELLO) - 1);
   last_hello_ = millis();
 }
 

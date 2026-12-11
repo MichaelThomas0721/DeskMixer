@@ -117,6 +117,7 @@ struct Column {
 struct OutputRow {
   lv_obj_t *key, *name;
   Rect rect;
+  int out;  // which of Mixer::outs it shows
 };
 
 class MixerCard : public tessera::Card, public View {
@@ -171,18 +172,21 @@ class MixerCard : public tessera::Card, public View {
       col.id[0] = 0;
     }
 
-    // The outputs, on the right: a heading, a key for each, and the pages of apps under them when they need more than one.
+    // The outputs, on the right: a heading and a key for each (paint() lays them out for how many there are), and the
+    // pages of apps under them when they need more than one: [<] 1 / 2 [>].
     const int ox = left_w + gap;
+    gap_ = gap;
     heading_ = ui::label(c.parent, Font::BODY, theme::MUTED);
     lv_obj_set_pos(heading_, ox + pad, 0);
     lv_obj_set_width(heading_, out_w - 2 * pad);
     ui::set_text(heading_, plugin_->text("output"));
     const int pager_h = ui::mm(10);
-    const int list_top = body + pad, list_h = c.height - list_top - pager_h - gap;
-    const int row_h = std::min(ui::mm(10), (list_h - gap * (MAX_OUTS - 1)) / MAX_OUTS);
+    list_top_ = body + pad;
+    room_h_ = c.height;
+    pager_y_ = c.height - pager_h;
     for (int i = 0; i < MAX_OUTS; ++i) {
       OutputRow &row = outs_[i];
-      row.rect = {ox, list_top + i * (row_h + gap), out_w, row_h};
+      row.rect = {ox, list_top_, out_w, ui::mm(10)};
       row.key = ui::block(c.parent, theme::BUTTON);
       lv_obj_set_pos(row.key, row.rect.x, row.rect.y);
       lv_obj_set_size(row.key, row.rect.w, row.rect.h);
@@ -191,15 +195,15 @@ class MixerCard : public tessera::Card, public View {
       lv_obj_set_width(row.name, out_w - 2 * pad);
       lv_obj_align(row.name, LV_ALIGN_LEFT_MID, pad, 0);
     }
-    const int half = (out_w - gap) / 2, pager_y = c.height - pager_h;
-    prev_rect_ = {ox, pager_y, half, pager_h};
-    next_rect_ = {ox + half + gap, pager_y, half, pager_h};
+    const int third = (out_w - 2 * gap) / 3;
+    prev_rect_ = {ox, pager_y_, third, pager_h};
+    next_rect_ = {ox + out_w - third, pager_y_, third, pager_h};
     prev_ = pager_key(c.parent, prev_rect_, ICON_LEFT);
     next_ = pager_key(c.parent, next_rect_, ICON_RIGHT);
     page_label_ = ui::label(c.parent, Font::BODY, theme::MUTED);
-    lv_obj_set_width(page_label_, out_w);
+    lv_obj_set_width(page_label_, third + 2 * gap);
     lv_obj_set_style_text_align(page_label_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(page_label_, ox, pager_y - body - gap);
+    lv_obj_set_pos(page_label_, ox + third, pager_y_ + (pager_h - body) / 2);
 
     // While no PC speaks: a line in the middle that says what to do.
     waiting_ = ui::label(c.parent, Font::TITLE, theme::INK);
@@ -224,24 +228,27 @@ class MixerCard : public tessera::Card, public View {
 
     const int per_page = columns_ - 1, pages = std::max(1, (m.app_count + per_page - 1) / per_page);
     page_ = std::min(page_, pages - 1);
-    for (int i = 0; i < columns_; ++i) {
-      const int app = page_ * per_page + i - 1;
-      const Strip *s = !m.connected ? nullptr : i == 0 ? &m.master : app < m.app_count ? &m.apps[app] : nullptr;
-      paint_column(cols_[i], s, i == 0);
+    stale_ = false;
+    if (m.connected && dragging()) {
+      // A finger is on a slider: every column keeps its strip (an app that came or went would slide another under the
+      // finger). on_tick lays them out again once it let go.
+      for (int i = 0; i < columns_; ++i) {
+        const Strip *s = find(m, cols_[i].id);
+        if (s) paint_column(cols_[i], s, i == 0);
+      }
+      stale_ = true;
+    } else {
+      for (int i = 0; i < columns_; ++i) {
+        const int app = page_ * per_page + i - 1;
+        const Strip *s = !m.connected ? nullptr : i == 0 ? &m.master : app < m.app_count ? &m.apps[app] : nullptr;
+        paint_column(cols_[i], s, i == 0);
+      }
     }
-
-    for (int i = 0; i < MAX_OUTS; ++i) {
-      OutputRow &row = outs_[i];
-      const bool shown = m.connected && i < m.out_count;
-      show(row.key, shown);
-      if (!shown) continue;
-      ui::set_text(row.name, m.outs[i].name);
-      ui::set_fill(row.key, m.outs[i].def ? tessera::Tone::ACCENT : tessera::Tone::NORMAL, theme::BUTTON);
-      ui::set_color(row.name, m.outs[i].def ? theme::ON_ACCENT : theme::INK);
-    }
-    show(heading_, m.connected);
 
     const bool paged = m.connected && pages > 1;
+    paint_outputs(m, paged);
+    show(heading_, m.connected);
+
     show(prev_, paged);
     show(next_, paged);
     show(page_label_, paged);
@@ -263,9 +270,10 @@ class MixerCard : public tessera::Card, public View {
         return;
       }
     }
-    for (int i = 0; i < m.out_count && i < MAX_OUTS; ++i) {
+    for (int i = 0; i < rows_; ++i) {
+      const Output &out = m.outs[outs_[i].out];
       if (outs_[i].rect.has(p)) {
-        if (!m.outs[i].def) plugin_->choose_output(m.outs[i].id);
+        if (!out.def) plugin_->choose_output(out.id);
         return;
       }
     }
@@ -274,6 +282,11 @@ class MixerCard : public tessera::Card, public View {
     else if (pages > 1 && next_rect_.has(p)) page_ = (page_ + 1) % pages;
     else return;
     paint();
+  }
+
+  // A slider let go: its value and the columns follow the PC again (paint() left them while the finger was there).
+  void on_tick(uint32_t) override {
+    if (stale_ && !dragging()) paint();
   }
 
   void on_theme() override {
@@ -299,16 +312,53 @@ class MixerCard : public tessera::Card, public View {
     if (on == lv_obj_is_hidden(obj)) lv_obj_set_hidden(obj, !on);
   }
 
+  static const Strip *find(const Mixer &m, const char *id) {
+    if (!*id) return nullptr;
+    if (!strcmp(id, m.master.id)) return &m.master;
+    for (int i = 0; i < m.app_count; ++i)
+      if (!strcmp(id, m.apps[i].id)) return &m.apps[i];
+    return nullptr;
+  }
+
+  bool dragging() const {
+    for (int i = 0; i < columns_; ++i)
+      if (cols_[i].id[0] && lv_obj_has_state(cols_[i].slider, LV_STATE_PRESSED)) return true;
+    return false;
+  }
+
+  // The outputs as tall as they may be (7 to 10 mm), as many as fit above the pager; when some do not fit, the default
+  // one still shows, in the last row.
+  void paint_outputs(const Mixer &m, bool paged) {
+    const int n = m.connected ? std::min(m.out_count, MAX_OUTS) : 0;
+    const int room = (paged ? pager_y_ - gap_ : room_h_) - list_top_;
+    const int row_h = std::clamp((room - gap_ * (std::max(n, 1) - 1)) / std::max(n, 1), ui::mm(7), ui::mm(10));
+    rows_ = std::min(n, std::max(1, (room + gap_) / (row_h + gap_)));
+    int def = -1;
+    for (int i = 0; i < n; ++i)
+      if (m.outs[i].def) def = i;
+    for (int i = 0; i < MAX_OUTS; ++i) {
+      OutputRow &row = outs_[i];
+      show(row.key, i < rows_);
+      if (i >= rows_) continue;
+      row.out = i == rows_ - 1 && def >= rows_ ? def : i;
+      const Output &out = m.outs[row.out];
+      row.rect.y = list_top_ + i * (row_h + gap_);
+      row.rect.h = row_h;
+      lv_obj_set_pos(row.key, row.rect.x, row.rect.y);
+      lv_obj_set_height(row.key, row_h);
+      ui::set_text(row.name, out.name);
+      ui::set_fill(row.key, out.def ? tessera::Tone::ACCENT : tessera::Tone::NORMAL, theme::BUTTON);
+      ui::set_color(row.name, out.def ? theme::ON_ACCENT : theme::INK);
+    }
+  }
+
   void paint_column(Column &col, const Strip *s, bool master) {
     show(col.box, s != nullptr);
     if (!s) {
       col.id[0] = 0;
       return;
     }
-    if (strcmp(col.id, s->id)) {
-      snprintf(col.id, sizeof(col.id), "%s", s->id);
-      lv_obj_remove_state(col.slider, LV_STATE_PRESSED);
-    }
+    if (strcmp(col.id, s->id)) snprintf(col.id, sizeof(col.id), "%s", s->id);
     col.mute = s->mute;
     ui::set_text(col.name, master ? plugin_->text("master") : s->name);
     ui::set_color(col.name, master || s->play ? theme::INK : theme::MUTED);
@@ -318,9 +368,8 @@ class MixerCard : public tessera::Card, public View {
     lv_obj_set_style_bg_color(col.slider, s->mute ? ui::color(theme::OFF) : ui::color(theme::ACCENT),
                               LV_PART_INDICATOR);
     // A slider under a finger, or let go a moment ago, shows the finger's value until the PC has caught up.
-    if (!lv_obj_has_state(col.slider, LV_STATE_PRESSED) && !plugin_->held(s->id) &&
-        lv_slider_get_value(col.slider) != s->vol)
-      lv_slider_set_value(col.slider, s->vol, LV_ANIM_OFF);
+    if (lv_obj_has_state(col.slider, LV_STATE_PRESSED) || plugin_->held(s->id)) stale_ = true;
+    else if (lv_slider_get_value(col.slider) != s->vol) lv_slider_set_value(col.slider, s->vol, LV_ANIM_OFF);
   }
 
   // A standing slider drawn like Tessera's own: one radius on the track and the fill, a handle bar inside the fill.
@@ -388,7 +437,9 @@ class MixerCard : public tessera::Card, public View {
   }
 
   DeskMixer *plugin_;
-  int columns_ = 0, page_ = 0;
+  int columns_ = 0, page_ = 0, rows_ = 0;
+  int gap_ = 0, list_top_ = 0, pager_y_ = 0, room_h_ = 0;
+  bool stale_ = false;  // painted while a finger held a slider
   Column cols_[MAX_APPS + 1]{};
   OutputRow outs_[MAX_OUTS]{};
   Rect prev_rect_{}, next_rect_{};
