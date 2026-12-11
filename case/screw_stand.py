@@ -195,6 +195,19 @@ for name, leg, turn in (("leg-left", leg_l, -90), ("leg-right", leg_r, 90)):
 for name, part in prints.items():
     export_stl(part, str(out / f"screw-stand-v3-{name}.stl"))
 
+# All three on one plate for the P1S: the frame at the back, the legs in front of it.
+GAP, BED = 10.0, 240.0     # space between parts; the part of the 256 mm bed kept clear of the purge line
+fb = prints["frame"].bounding_box()
+plate = [Pos(-fb.center().X, (fb.size.Y + GAP) / 2 - fb.center().Y, 0) * prints["frame"]]
+for side, name in ((-1, "leg-left"), (1, "leg-right")):
+    lb = prints[name].bounding_box()
+    to = (side * (lb.size.X + GAP) / 2 - lb.center().X, -(lb.size.Y + GAP) / 2 - lb.center().Y, 0)
+    plate.append(Pos(*to) * prints[name])
+plate = Compound(children=plate)
+pb = plate.bounding_box()
+assert pb.size.X <= BED and pb.size.Y <= BED and abs(pb.min.Z) < 0.01, f"plate {pb.size.X:.0f} x {pb.size.Y:.0f} mm"
+export_stl(plate, str(out / "screw-stand-v3-plate.stl"))
+
 leg_l.color = leg_r.color = Color(0.85, 0.85, 0.82)
 frame.color, screen.color, glass.color = Color(0.55, 0.6, 0.65), Color(0.12, 0.12, 0.13), Color(0.1, 0.25, 0.45)
 plug.color = cable.color = Color(0.3, 0.3, 0.32)
@@ -207,6 +220,7 @@ export_gltf(Compound(children=[leg_l, leg_r, frame, screen, glass, plug, cable])
 for name, part in prints.items():
     s = part.bounding_box().size
     print(f"{name} prints {s.X:.1f} x {s.Y:.1f} x {s.Z:.1f} mm, {part.volume / 1000:.0f} cm3")
+print(f"plate {pb.size.X:.1f} x {pb.size.Y:.1f} mm")
 leg_bb = leg_r.bounding_box()
 print(f"screen top {top:.1f} mm above the desk; legs {leg_bb.size.Z:.1f} mm tall, {leg_bb.size.Y:.1f} mm deep")
 print(f"plugs end {plug_low:.1f} mm above the desk at the lowest; frame {frame.bounding_box().min.Z:.1f} mm up")
