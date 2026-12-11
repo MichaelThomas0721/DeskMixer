@@ -61,7 +61,7 @@ assert top <= MAX_H, f"screen top {top:.1f} mm is above {MAX_H} mm"
 
 # The profile lies in the YZ plane (y = depth, z = height) and is extruded across the width (x).
 side = Plane(origin=(-W / 2, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
-stand = extrude(side * Polygon(*profile, align=None), amount=W)
+stand = extrude(side * Polygon(*profile, align=None), amount=W, dir=(1, 0, 0))
 
 # Cable channel: from the ledge to the back, down to a thin floor.  Open on top, so it prints without overhangs.
 chan_len = TAIL - P0[0] + 1
