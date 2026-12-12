@@ -1,0 +1,37 @@
+{
+  "_meta": { "name": "English" },
+  "screen": {
+    "name": "Music",
+    "nothing_playing": "Nothing playing",
+    "unknown_title": "Playing",
+    "up_next": "Up next",
+    "search": "Search",
+    "search_go": "Search",
+    "edit": "Edit",
+    "type_hint": "A song, an artist, an album",
+    "delete": "Del",
+    "space": "space",
+    "songs": "Songs",
+    "albums": "Albums",
+    "artists": "Artists",
+    "playlists": "Playlists",
+    "in_queue": "{n} more in the queue",
+    "loading": "Loading the queue",
+    "queue_failed": "Could not read the queue",
+    "queue_unavailable": "This player is not playing from Music Assistant's queue. Start something from Search.",
+    "queue_empty": "Nothing is queued",
+    "searching": "Searching",
+    "search_failed": "The search did not work. Is the music_player_search script in Home Assistant?",
+    "no_results": "Nothing found",
+    "playing_it": "Playing",
+    "plays_next": "Plays next",
+    "added": "Added to the queue"
+  },
+  "app": {
+    "name": "Music player",
+    "summary": "What plays on a Music Assistant player, with search and a queue for Spotify and the rest.",
+    "tile_name": "Music player",
+    "tile_example": "Now playing, with keys",
+    "card_name": "Music"
+  }
+}

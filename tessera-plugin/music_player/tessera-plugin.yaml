@@ -1,0 +1,46 @@
+# Music player: a better face for a Music Assistant player. The tile shows what plays (cover, title, artist, progress)
+# with play, skip, shuffle, repeat and volume; its card searches Music Assistant and Spotify with an on-screen keyboard
+# and queues what you find (play now, play next, add to queue), and lists what is up next. Search and queue go through
+# two small Home Assistant scripts (ha/ in the DeskMixer repository). docs/MANIFEST.md has every field.
+id: music_player
+version: 0.1.0
+api: "0.31"
+icon: music-note
+maintainer: michaelthomas2107
+license: MIT
+stage: beta
+topics: [media]
+requires:
+  esphome: 2026.6.2
+  psram: true
+boards: [jc1060p470, jc1060p470v2]
+flash_kb: 24
+
+permissions:
+  # What the keys do: play and pause, skip and the volume go through wish() or actions on the tile's player, what the
+  # search finds goes to Music Assistant's play_media. The search and the queue are two scripts that answer in a few
+  # hundred bytes (the screen takes 3 KB at most), see ha/.
+  home_assistant_actions: [media_player.media_next_track, media_player.media_previous_track, media_player.media_play_pause,
+                           media_player.shuffle_set, media_player.repeat_set, media_player.volume_set,
+                           music_assistant.play_media]
+  ha_commands: ["call_service:script.music_player_search", "call_service:script.music_player_queue"]
+
+tiles:
+  - id: player
+    name: tile_name
+    icon: music-note
+    sizes: { min: 2x2, max: 4x4, full: true }
+    # The labels, the progress bar, the keys, the volume slider and the cover's place.
+    memory: 2600
+    pictures: 1
+    # A Music Assistant player (only those carry `mass_player_type`).
+    domains: [media_player]
+    has_attributes: [mass_player_type]
+    attributes: [media_title, media_artist, media_album_name, media_duration, media_position, media_position_updated_at,
+                 volume_level, shuffle, repeat]
+    example: tile_example
+    preview: { title: "{attributes.media_title}", badge: "{attributes.media_artist}" }
+
+cards:
+  # Up next and search; opened by a tap on the cover or the search key of the tile.
+  - { id: music, name: card_name, wide: true, pictures: 1 }

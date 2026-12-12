@@ -7,7 +7,7 @@ description: >-
 mode: parallel
 icon: mdi:playlist-music
 fields:
-  entity_id:
+  player:
     name: Player
     required: true
     selector: { entity: { domain: media_player } }
@@ -18,13 +18,13 @@ fields:
 sequence:
   - action: music_assistant.get_queue
     target:
-      entity_id: "{{ entity_id }}"
+      entity_id: "{{ player }}"
     data:
       limit: 1
     response_variable: head
     continue_on_error: true
   - variables:
-      hq: "{{ head[entity_id] if head is mapping and entity_id in head else none }}"
+      hq: "{{ head[player] if head is mapping and player in head else none }}"
       cur: "{{ hq.current_index | int(0) if hq else 0 }}"
       out: { ok: false, cur: 0, total: 0, r: [] }
   - if:
@@ -33,7 +33,7 @@ sequence:
     then:
       - action: music_assistant.get_queue
         target:
-          entity_id: "{{ entity_id }}"
+          entity_id: "{{ player }}"
         data:
           limit: "{{ limit | default(12) | int }}"
           offset: "{{ cur + 1 }}"
@@ -45,7 +45,7 @@ sequence:
             total: "{{ hq['items'] }}"
             r: >-
               {% set ns = namespace(l=[]) %}
-              {% for i in body[entity_id].queue_items %}
+              {% for i in body[player].queue_items %}
                 {% set ns.l = ns.l + [{'n': i.name}] %}
               {% endfor %}
               {{ ns.l }}
