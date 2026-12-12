@@ -1,0 +1,53 @@
+alias: Music player queue
+description: >-
+  Compact queue of a Music Assistant player for the Tessera music_player
+  plugin. Answers {ok, cur, total, r:[{n}]}: the items after the current one,
+  n being "Artist - Title". ok is false when the player is not playing from a
+  Music Assistant queue (Spotify Connect, a cast from a phone).
+mode: parallel
+icon: mdi:playlist-music
+fields:
+  entity_id:
+    name: Player
+    required: true
+    selector: { entity: { domain: media_player } }
+  limit:
+    name: Limit
+    default: 12
+    selector: { number: { min: 1, max: 20 } }
+sequence:
+  - action: music_assistant.get_queue
+    target:
+      entity_id: "{{ entity_id }}"
+    data:
+      limit: 1
+    response_variable: head
+    continue_on_error: true
+  - variables:
+      hq: "{{ head[entity_id] if head is mapping and entity_id in head else none }}"
+      cur: "{{ hq.current_index | int(0) if hq else 0 }}"
+      out: { ok: false, cur: 0, total: 0, r: [] }
+  - if:
+      - condition: template
+        value_template: "{{ hq is not none }}"
+    then:
+      - action: music_assistant.get_queue
+        target:
+          entity_id: "{{ entity_id }}"
+        data:
+          limit: "{{ limit | default(12) | int }}"
+          offset: "{{ cur + 1 }}"
+        response_variable: body
+      - variables:
+          out:
+            ok: true
+            cur: "{{ cur }}"
+            total: "{{ hq['items'] }}"
+            r: >-
+              {% set ns = namespace(l=[]) %}
+              {% for i in body[entity_id].queue_items %}
+                {% set ns.l = ns.l + [{'n': i.name}] %}
+              {% endfor %}
+              {{ ns.l }}
+  - stop: ok
+    response_variable: out

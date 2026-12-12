@@ -1,0 +1,52 @@
+alias: Music player search
+description: >-
+  Compact Music Assistant search for the Tessera music_player plugin. Answers
+  {pf, r:[{n, s, u}]} so it fits the screen's 3 KB limit; u has the provider
+  prefix cut to "sp:" (pf is the full Spotify prefix) or "lib:".
+mode: parallel
+icon: mdi:music-box-search
+fields:
+  query:
+    name: Query
+    required: true
+    selector: { text: {} }
+  type:
+    name: Type
+    default: track
+    selector:
+      select:
+        options: [track, album, artist, playlist]
+  limit:
+    name: Limit
+    default: 12
+    selector: { number: { min: 1, max: 20 } }
+sequence:
+  - variables:
+      kind: "{{ type | default('track') }}"
+      players: >-
+        {{ integration_entities('music_assistant') | select('match', 'media_player') | list }}
+  - action: music_assistant.search
+    data:
+      config_entry_id: "{{ config_entry_id(players | first) }}"
+      name: "{{ query }}"
+      media_type: ["{{ kind }}"]
+      limit: "{{ limit | default(12) | int }}"
+    response_variable: res
+  - variables:
+      found: "{{ res[kind ~ 's'] | default([]) }}"
+      pf: >-
+        {{ (found | map(attribute='uri') | select('match', 'spotify') | first | default('')) .split('://')[0] }}
+      out:
+        pf: "{{ pf }}"
+        r: >-
+          {% set ns = namespace(l=[]) %}
+          {% for i in found %}
+            {% set u = i.uri.split('://') %}
+            {% set short = ('sp:' if u[0] == pf else 'lib:' if u[0] == 'library' else u[0] ~ ':') ~ u[1] %}
+            {% set sub = (i.artists | map(attribute='name') | join(', ')) if i.artists is defined
+                         else (i.owner | default('')) if kind == 'playlist' else '' %}
+            {% set ns.l = ns.l + [{'n': i.name, 's': sub, 'u': short, 'e': i.explicit == true}] %}
+          {% endfor %}
+          {{ ns.l }}
+  - stop: ok
+    response_variable: out
